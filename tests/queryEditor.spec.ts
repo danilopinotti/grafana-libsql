@@ -5,7 +5,9 @@ test('smoke: should render query editor', async ({ panelEditPage, readProvisione
   await panelEditPage.datasource.set(ds.name);
 
   const editorRow = panelEditPage.getQueryEditorRow('A');
-  await expect(editorRow.getByRole('combobox')).toBeVisible();
+  // Newer Grafana versions render the data source picker inside the same row,
+  // so target our field by its accessible name.
+  await expect(editorRow.getByRole('combobox', { name: 'Format' })).toBeVisible();
   await expect(editorRow.locator('.monaco-editor')).toBeVisible();
 });
 
