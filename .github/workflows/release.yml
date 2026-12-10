@@ -1,29 +1,81 @@
-# This GitHub Action automates the process of building Grafana plugins.
-# (For more information, see https://github.com/grafana/plugin-actions/blob/main/build-plugin/README.md)
+# Builds the plugin on a version tag and publishes a GitHub release with the
+# packaged zip. Unlike grafana/plugin-actions/build-plugin this workflow does not
+# run the plugin catalog validator, which fails for private plugins because the
+# plugin id prefix (org) is not a registered Grafana Cloud account. Restore the
+# action (or register the org on grafana.com) when submitting to the catalog.
 name: Release
 
 on:
   push:
     tags:
-      - 'v*' # Run workflow on version tags, e.g. v1.0.0.
+      - 'v*'
 
-permissions: read-all
+permissions:
+  contents: write
 
 jobs:
   release:
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
+    env:
+      GRAFANA_ACCESS_POLICY_TOKEN: ${{ secrets.GRAFANA_ACCESS_POLICY_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: grafana/plugin-actions/build-plugin@build-plugin/v2.0.3
-        # Uncomment to enable plugin signing
-        # (For more info on how to generate the access policy token see https://grafana.com/developers/plugin-tools/publish-a-plugin/sign-a-plugin#generate-an-access-policy-token)
-        #with:
-        # Make sure to save the token in your repository secrets
-        #policy_token: $
-        # Usage of GRAFANA_API_KEY is deprecated, prefer `policy_token` option above
-        #grafana_token: $
+      - name: Setup Node.js environment
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Setup Go environment
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build backend
+        uses: magefile/mage-action@a662bd8c29d8106879588cfff83b2faf6e6f59db # v4.0.0
+        with:
+          version: latest
+          args: buildAll
+
+      - name: Resolve plugin version
+        id: meta
+        run: |
+          PLUGIN_ID=$(jq -r .id dist/plugin.json)
+          VERSION="${GITHUB_REF_NAME#v}"
+
+          # The release tag is the source of truth for the plugin version.
+          jq --arg version "$VERSION" '.info.version = $version' dist/plugin.json > dist/plugin.tmp
+          mv dist/plugin.tmp dist/plugin.json
+
+          echo "id=${PLUGIN_ID}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "archive=${PLUGIN_ID}-${VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Sign plugin
+        if: ${{ env.GRAFANA_ACCESS_POLICY_TOKEN != '' }}
+        run: npm run sign
+
+      - name: Package plugin
+        run: |
+          mkdir -p artifacts
+          cp -r dist "${{ steps.meta.outputs.id }}"
+          zip -r "artifacts/${{ steps.meta.outputs.archive }}" "${{ steps.meta.outputs.id }}"
+          sha1sum "artifacts/${{ steps.meta.outputs.archive }}" | awk '{print $1}' \
+            > "artifacts/${{ steps.meta.outputs.archive }}.sha1"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/${{ steps.meta.outputs.archive }}
+            artifacts/${{ steps.meta.outputs.archive }}.sha1
