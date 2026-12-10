@@ -8,7 +8,9 @@ test('smoke: should render query editor', async ({ panelEditPage, readProvisione
   // Newer Grafana versions render the data source picker inside the same row,
   // so target our field by its accessible name.
   await expect(editorRow.getByRole('combobox', { name: 'Format' })).toBeVisible();
-  await expect(editorRow.locator('.monaco-editor')).toBeVisible();
+  // Monaco also renders a hidden rename widget with the .monaco-editor class,
+  // so match the editor itself through its role.
+  await expect(editorRow.getByRole('code')).toBeVisible();
 });
 
 test('data query should return the selected rows', async ({ panelEditPage, readProvisionedDataSource, page }) => {
@@ -18,7 +20,7 @@ test('data query should return the selected rows', async ({ panelEditPage, readP
   const editorRow = panelEditPage.getQueryEditorRow('A');
   const sql = "select ts, value from demo_samples where host = 'db-1'";
 
-  await editorRow.locator('.monaco-editor').click();
+  await editorRow.getByRole('code').click();
   await page.keyboard.type(sql);
 
   await panelEditPage.setVisualization('Table');
