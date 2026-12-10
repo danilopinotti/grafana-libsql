@@ -1,0 +1,26 @@
+services:
+  grafana:
+    extends:
+      file: .config/docker-compose-base.yaml
+      service: grafana
+    depends_on:
+      - libsql
+
+  # Self-hosted libsql server (sqld). The data source is provisioned with
+  # url: http://libsql:8080 so panels work right after `docker compose up`.
+  libsql:
+    image: ghcr.io/tursodatabase/libsql-server:latest
+    container_name: 'pinotti-libsql-server'
+    ports:
+      - 8080:8080/tcp
+
+  # Loads a few demo rows so queries, panels and e2e tests have data.
+  libsql-seed:
+    image: curlimages/curl:latest
+    container_name: 'pinotti-libsql-seed'
+    depends_on:
+      - libsql
+    volumes:
+      - ./docker/seed.sh:/seed.sh:ro
+    entrypoint: ['/bin/sh', '/seed.sh']
+    restart: 'no'

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+datasources:
+  - name: 'libsql'
+    type: 'pinotti-libsql-datasource'
+    uid: 'libsql'
+    access: proxy
+    isDefault: true
+    editable: true
+    jsonData:
+      url: 'http://libsql:8080'
